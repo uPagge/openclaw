@@ -5,6 +5,7 @@ import {
   fetchConfiguredLocalOriginWithSsrFGuard,
   fetchWithSsrFGuard,
 } from "../infra/net/fetch-guard.js";
+import { shouldUseEnvHttpProxyForUrl } from "../infra/net/proxy-env.js";
 import type { OpenClawStateDatabaseOptions } from "../state/openclaw-state-db.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import { VERSION } from "../version.js";
@@ -132,7 +133,15 @@ export async function refreshRemoteModelCatalog(params: {
         requireHttps: !localHttp,
       });
     } else {
-      guarded = await fetchWithSsrFGuard({ ...fetchParams, requireHttps: true });
+      const origin = new URL(url).origin;
+      guarded = await fetchWithSsrFGuard({
+        ...fetchParams,
+        requireHttps: true,
+        resolveDispatcherPolicy: (target) =>
+          target.origin === origin && shouldUseEnvHttpProxyForUrl(target.href)
+            ? { mode: "env-proxy" }
+            : undefined,
+      });
     }
     try {
       if (guarded.response.status === 304) {

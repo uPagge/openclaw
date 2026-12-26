@@ -5,6 +5,7 @@ import { MessageChannel } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withinTest } from "../../test/helpers/promise.js";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
+import * as fetchGuard from "../infra/net/fetch-guard.js";
 import { withServer } from "../plugin-sdk/test-helpers/http-test-server.js";
 import * as machineRows from "../state/config-machine-state-row.js";
 import * as machineState from "../state/config-machine-state-write.js";
@@ -109,6 +110,31 @@ describe("remote model catalog refresh", () => {
   beforeEach(() => {
     databaseOptions = options();
     vi.spyOn(bundledStamp, "bundledCatalogGeneratedAt").mockReturnValue(bundle.generatedAt - 1);
+  });
+
+  it("routes only the default catalog origin through the environment proxy", async () => {
+    const guarded = vi.spyOn(fetchGuard, "fetchWithSsrFGuard");
+    vi.stubEnv("https_proxy", "http://proxy.example.test:8080");
+    vi.stubEnv("no_proxy", "localhost");
+    mockDownload();
+    try {
+      await expectRefresh({ status: "updated" });
+      const request = guarded.mock.calls[0]?.[0];
+      expect(request?.requireHttps).toBe(true);
+      expect(request?.resolveDispatcherPolicy?.(new URL(defaultUrl))).toEqual({
+        mode: "env-proxy",
+      });
+      expect(
+        request?.resolveDispatcherPolicy?.(new URL("https://elsewhere.example.test/")),
+      ).toBeUndefined();
+      vi.stubEnv("no_proxy", new URL(defaultUrl).hostname);
+      await expectRefresh({ status: "unchanged" });
+      expect(
+        guarded.mock.calls[1]?.[0].resolveDispatcherPolicy?.(new URL(defaultUrl)),
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("bounds a stalled native body and preserves the stored catalog", async ({ signal }) => {

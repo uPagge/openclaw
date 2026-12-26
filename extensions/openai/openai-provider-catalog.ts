@@ -223,9 +223,20 @@ async function buildOpenAICodexLiveProviderConfig(params: {
         params.accountId ?? "",
       ],
       load: async (signal): Promise<OpenAILiveProviderCatalog> => {
+        const { fetchWithSsrFGuard } = await import("openclaw/plugin-sdk/ssrf-runtime");
+        const { shouldUseEnvHttpProxyForUrl } = await import("openclaw/plugin-sdk/fetch-runtime");
+        const origin = new URL(endpoint).origin;
         const rows = await fetchLiveProviderModelRows({
           providerId: PROVIDER_ID,
           endpoint,
+          fetchGuard: (request) =>
+            fetchWithSsrFGuard({
+              ...request,
+              resolveDispatcherPolicy: (target) =>
+                target.origin === origin && shouldUseEnvHttpProxyForUrl(target.href)
+                  ? { mode: "env-proxy" }
+                  : undefined,
+            }),
           discoveryApiKey: params.discoveryApiKey,
           signal,
           auditContext: "openai-model-discovery",

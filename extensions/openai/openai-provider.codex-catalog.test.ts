@@ -2,6 +2,7 @@ import {
   clearLiveCatalogCacheForTests,
   type LiveModelCatalogFetchGuard,
 } from "openclaw/plugin-sdk/provider-catalog-live-runtime";
+import * as ssrf from "openclaw/plugin-sdk/ssrf-runtime";
 import { forceFullGc } from "openclaw/plugin-sdk/test-env";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveOpenAICodexModelsEndpoint } from "./base-url.js";
@@ -49,6 +50,9 @@ describe("OpenAI ChatGPT OAuth catalog", () => {
   });
 
   it("uses the Codex backend catalog for OpenAI OAuth discovery", async () => {
+    const guarded = vi.spyOn(ssrf, "fetchWithSsrFGuard");
+    vi.stubEnv("https_proxy", "http://proxy.example.test:8080");
+    vi.stubEnv("no_proxy", "localhost");
     mocks.resolveApiKeyForProvider.mockResolvedValue({
       mode: "oauth",
       apiKey: "fresh-oauth-token",
@@ -187,6 +191,14 @@ describe("OpenAI ChatGPT OAuth catalog", () => {
       });
       expect(fetchSpy).toHaveBeenCalledOnce();
       expect(fetchSpy.mock.calls[0]?.[0]).toBe(await resolveOpenAICodexModelsEndpoint());
+      const endpoint = new URL(await resolveOpenAICodexModelsEndpoint());
+      const request = guarded.mock.calls.find(([options]) => options.url === endpoint.href)?.[0];
+      expect(request?.resolveDispatcherPolicy?.(endpoint)).toEqual({ mode: "env-proxy" });
+      expect(
+        request?.resolveDispatcherPolicy?.(new URL("https://elsewhere.example.test/")),
+      ).toBeUndefined();
+      vi.stubEnv("no_proxy", endpoint.hostname);
+      expect(request?.resolveDispatcherPolicy?.(endpoint)).toBeUndefined();
       const headers = fetchSpy.mock.calls[0]?.[1]?.headers;
       expect(headers).toBeInstanceOf(Headers);
       if (!(headers instanceof Headers)) {
@@ -195,6 +207,8 @@ describe("OpenAI ChatGPT OAuth catalog", () => {
       expect(headers.get("Authorization")).toBe("Bearer fresh-oauth-token");
       expect(headers.get("ChatGPT-Account-ID")).toBe("acct-openai-workspace");
     } finally {
+      guarded.mockRestore();
+      vi.unstubAllEnvs();
       fetchSpy.mockRestore();
     }
   });

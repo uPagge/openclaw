@@ -125,6 +125,8 @@ The command reads the catalog of the running local Gateway or the selected remot
 
 Without `--refresh` you see saved results, which the Gateway refreshes in the background when they expire. With `--refresh`, the command waits for providers to answer, for up to 210 seconds. If a refresh fails or takes longer, the command warns you and lists the saved models. If the Gateway cannot return those either, the command fails with the refresh error.
 
+The default OpenClaw catalog and ChatGPT OAuth model list honor `HTTPS_PROXY` and `NO_PROXY` for their built-in origins when managed routing is off.
+
 Before you use a new model with `openclaw agent --local`, run `openclaw models list --refresh --provider <id>`.
 
 - The `Auth` column shows credential state. It does not prove that a request will succeed. See [Read status correctly](/cli/models#read-status-correctly).
